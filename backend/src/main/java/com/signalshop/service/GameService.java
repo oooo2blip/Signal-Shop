@@ -120,9 +120,26 @@ public class GameService {
         GameState gameState = getCurrentGameState();
         List<CustomerResult> results = new ArrayList<>();
         
+        int startCombo = gameState.getConsecutiveBuys();
+        boolean hasInterrupt = false;
+        int totalReward = 0;
+        
         for (Customer customer : gameState.getCurrentCustomers()) {
-            CustomerResult result = settleCustomer(customer, gameState);
-            results.add(result);
+            SettlementResult result = settleCustomer(customer, startCombo);
+            results.add(result.customerResult());
+            totalReward += result.reward();
+            
+            if (result.decision() != Decision.BUY) {
+                hasInterrupt = true;
+            }
+        }
+        
+        gameState.setGold(gameState.getGold() + totalReward);
+        
+        if (hasInterrupt) {
+            gameState.setConsecutiveBuys(0);
+        } else {
+            gameState.setConsecutiveBuys(startCombo + 1);
         }
         
         gameState.setLastResults(results);
@@ -131,7 +148,7 @@ public class GameService {
         return gameState;
     }
     
-    private CustomerResult settleCustomer(Customer customer, GameState gameState) {
+    private SettlementResult settleCustomer(Customer customer, int startCombo) {
         Decision decision;
         int reward = 0;
         int finalProbability;
@@ -144,25 +161,21 @@ public class GameService {
             decision = calculateDecision(finalProbability);
             
             if (decision == Decision.BUY) {
-                int consecutive = gameState.getConsecutiveBuys();
-                reward = switch (consecutive) {
+                reward = switch (startCombo) {
                     case 0 -> 60;
                     case 1 -> 80;
                     default -> 100;
                 };
-                gameState.setConsecutiveBuys(consecutive + 1);
-                gameState.setGold(gameState.getGold() + reward);
             } else if (decision == Decision.WAIT) {
                 reward = 15;
-                gameState.setGold(gameState.getGold() + reward);
-                gameState.setConsecutiveBuys(0);
-            } else {
-                gameState.setConsecutiveBuys(0);
             }
         }
         
-        return new CustomerResult(customer, decision, reward, finalProbability);
+        CustomerResult customerResult = new CustomerResult(customer, decision, reward, finalProbability);
+        return new SettlementResult(customerResult, decision, reward);
     }
+    
+    private record SettlementResult(CustomerResult customerResult, Decision decision, int reward) {}
     
     private int calculateFinalProbability(Customer customer) {
         int base = customer.getCurrentProbability();
