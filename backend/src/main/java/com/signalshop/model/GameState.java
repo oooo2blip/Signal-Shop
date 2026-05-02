@@ -17,6 +17,9 @@ public class GameState {
     private int consecutiveBuys;
     private int round;
     
+    private int consecutiveMisleading;
+    private int consecutiveHonest;
+    
     @OneToMany(cascade = CascadeType.ALL, fetch = FetchType.EAGER)
     @JoinColumn(name = "game_state_id")
     private List<Customer> currentCustomers = new ArrayList<>();
@@ -28,13 +31,32 @@ public class GameState {
         this.gold = 100;
         this.consecutiveBuys = 0;
         this.round = 0;
+        this.consecutiveMisleading = 0;
+        this.consecutiveHonest = 0;
     }
     
     public void resetGame() {
         this.gold = 100;
         this.consecutiveBuys = 0;
         this.round = 0;
+        this.consecutiveMisleading = 0;
+        this.consecutiveHonest = 0;
         this.currentCustomers.clear();
         this.lastResults.clear();
+    }
+    
+    public void recordMisleading() {
+        this.consecutiveMisleading++;
+        this.consecutiveHonest = 0;
+    }
+    
+    public void recordHonest() {
+        this.consecutiveHonest++;
+        this.consecutiveMisleading = 0;
+    }
+    
+    public void recordRandom() {
+        this.consecutiveMisleading = 0;
+        this.consecutiveHonest = 0;
     }
 }

@@ -22,6 +22,13 @@ export enum Decision {
   LEAVE = 'LEAVE'
 }
 
+export enum TrustStatus {
+  TRUSTING = 'TRUSTING',
+  NEUTRAL = 'NEUTRAL',
+  SUSPICIOUS = 'SUSPICIOUS',
+  EXPOSED = 'EXPOSED'
+}
+
 export interface Customer {
   id: number
   name: string
@@ -30,6 +37,8 @@ export interface Customer {
   currentProbability: number
   emotion: Emotion
   patience: number
+  trust: number
+  exposed: boolean
   decision?: Decision
   reward?: number
 }
@@ -47,6 +56,8 @@ export interface GameState {
   id: number
   gold: number
   consecutiveBuys: number
+  consecutiveMisleading: number
+  consecutiveHonest: number
   round: number
   currentCustomers: Customer[]
   lastResults: CustomerResult[]
