@@ -39,6 +39,7 @@ export interface Customer {
   patience: number
   trust: number
   exposed: boolean
+  signalUsed?: SignalType
   decision?: Decision
   reward?: number
 }
@@ -56,8 +57,14 @@ export interface GameState {
   id: number
   gold: number
   consecutiveBuys: number
+  /** @deprecated 已废弃，使用新的统计字段 */
   consecutiveMisleading: number
+  /** @deprecated 已废弃，使用新的统计字段 */
   consecutiveHonest: number
+  lastRoundHonestCustomerCount: number
+  lastRoundMisleadingCustomerCount: number
+  consecutiveHonestRounds: number
+  consecutiveMisleadingRounds: number
   round: number
   currentCustomers: Customer[]
   lastResults: CustomerResult[]
