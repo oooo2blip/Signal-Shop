@@ -1,4 +1,5 @@
 com\signalshop\SignalShopApplication.class
+com\signalshop\service\GameService$SettlementResult.class
 com\signalshop\model\SignalType.class
 com\signalshop\controller\GameController.class
 com\signalshop\model\Personality.class
