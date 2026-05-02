@@ -57,6 +57,22 @@ body {
   background: linear-gradient(90deg, #ef4444 0%, #f87171 100%);
 }
 
+.progress-fill.trust-high {
+  background: linear-gradient(90deg, #10b981 0%, #34d399 50%, #6ee7b7 100%);
+}
+
+.progress-fill.trust-medium {
+  background: linear-gradient(90deg, #6b7280 0%, #9ca3af 50%, #d1d5db 100%);
+}
+
+.progress-fill.trust-low {
+  background: linear-gradient(90deg, #ef4444 0%, #f87171 50%, #fca5a5 100%);
+}
+
+.progress-fill.trust-exposed {
+  background: linear-gradient(90deg, #7c3aed 0%, #8b5cf6 50%, #a78bfa 100%);
+}
+
 .tag {
   display: inline-block;
   padding: 4px 12px;
@@ -103,6 +119,26 @@ body {
 .tag-leave {
   background: #fee2e2;
   color: #b91c1c;
+}
+
+.tag-trusting {
+  background: #d1fae5;
+  color: #047857;
+}
+
+.tag-neutral {
+  background: #e5e7eb;
+  color: #374151;
+}
+
+.tag-suspicious {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.tag-exposed {
+  background: #ede9fe;
+  color: #6d28d9;
 }
 
 .btn {

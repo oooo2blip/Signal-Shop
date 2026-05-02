@@ -3,6 +3,7 @@ package com.signalshop.service;
 import com.signalshop.dto.SignalRequest;
 import com.signalshop.model.*;
 import com.signalshop.repository.GameStateRepository;
+import com.signalshop.repository.LogRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,6 +15,7 @@ import java.util.*;
 public class GameService {
     
     private final GameStateRepository gameStateRepository;
+    private final LogRepository logRepository;
     private final Random random = new Random();
     
     private static final List<String> CUSTOMER_NAMES = Arrays.asList(
@@ -23,6 +25,25 @@ public class GameService {
     
     private static final int SIGNAL_COST = 10;
     private static final int PATIENCE_DECREASE = 10;
+    private static final int EXPOSED_PATIENCE_DECREASE = 20;
+    
+    private static final int TRUST_INCREASE_HONEST = 5;
+    private static final int TRUST_DECREASE_MISLEAD = 10;
+    private static final int TRUST_DECREASE_RANDOM = 5;
+    
+    private static final int TRUST_THRESHOLD_HIGH = 70;
+    private static final int TRUST_THRESHOLD_LOW = 30;
+    private static final int TRUST_THRESHOLD_EXPOSE = 20;
+    
+    private static final int TRUST_MODIFIER_HIGH = 10;
+    private static final int TRUST_MODIFIER_LOW = -15;
+    
+    private static final double EFFECT_BONUS_HIGH_TRUST = 1.5;
+    private static final double EFFECT_PENALTY_LOW_TRUST = 0.5;
+    
+    private static final int INITIAL_TRUST_BONUS_HONEST = 10;
+    private static final int INITIAL_TRUST_PENALTY_MISLEAD = 10;
+    private static final int CONSECUTIVE_THRESHOLD = 3;
     
     private GameState getCurrentGameState() {
         return gameStateRepository.findAll().stream()
@@ -39,6 +60,7 @@ public class GameService {
         GameState gameState = getCurrentGameState();
         gameState.resetGame();
         gameState = gameStateRepository.save(gameState);
+        logRepository.deleteAll();
         return generateNewRound(gameState);
     }
     
@@ -54,14 +76,14 @@ public class GameService {
         gameState.setLastResults(new ArrayList<>());
         
         for (int i = 0; i < 3; i++) {
-            Customer customer = createRandomCustomer();
+            Customer customer = createRandomCustomer(gameState);
             gameState.getCurrentCustomers().add(customer);
         }
         
         return gameStateRepository.save(gameState);
     }
     
-    private Customer createRandomCustomer() {
+    private Customer createRandomCustomer(GameState gameState) {
         String name = CUSTOMER_NAMES.get(random.nextInt(CUSTOMER_NAMES.size())) + 
                      (random.nextInt(100) + 1);
         Personality personality = random.nextBoolean() ? Personality.RATIONAL : Personality.EMOTIONAL;
@@ -69,7 +91,21 @@ public class GameService {
         Emotion emotion = Emotion.values()[random.nextInt(Emotion.values().length)];
         int patience = 100;
         
-        return new Customer(name, personality, baseProbability, emotion, patience);
+        int initialTrust = calculateInitialTrust(gameState);
+        
+        return new Customer(name, personality, baseProbability, emotion, patience, initialTrust);
+    }
+    
+    private int calculateInitialTrust(GameState gameState) {
+        int baseTrust = 50;
+        
+        if (gameState.getConsecutiveHonest() >= CONSECUTIVE_THRESHOLD) {
+            baseTrust += INITIAL_TRUST_BONUS_HONEST;
+        } else if (gameState.getConsecutiveMisleading() >= CONSECUTIVE_THRESHOLD) {
+            baseTrust -= INITIAL_TRUST_PENALTY_MISLEAD;
+        }
+        
+        return Math.max(0, Math.min(100, baseTrust));
     }
     
     @Transactional
@@ -90,29 +126,96 @@ public class GameService {
         }
         
         gameState.setGold(gameState.getGold() - SIGNAL_COST);
-        customer.decreasePatience(PATIENCE_DECREASE);
+        
+        int patienceDecrease = customer.isExposed() ? EXPOSED_PATIENCE_DECREASE : PATIENCE_DECREASE;
+        customer.decreasePatience(patienceDecrease);
+        
+        checkAndTriggerExpose(customer);
+        
+        updateTrust(customer, request.getSignalType());
+        
+        updatePlayerBehavior(gameState, request.getSignalType());
         
         applySignalEffect(customer, request);
         
         return gameStateRepository.save(gameState);
     }
     
+    private void checkAndTriggerExpose(Customer customer) {
+        if (customer.isExposed()) {
+            return;
+        }
+        
+        if (customer.getTrust() < TRUST_THRESHOLD_EXPOSE) {
+            int exposeChance = (TRUST_THRESHOLD_EXPOSE - customer.getTrust()) * 5;
+            if (random.nextInt(100) < exposeChance) {
+                customer.expose();
+            }
+        }
+    }
+    
+    private void updateTrust(Customer customer, SignalType signalType) {
+        switch (signalType) {
+            case INCREASE -> customer.adjustTrust(TRUST_INCREASE_HONEST);
+            case DECREASE -> customer.adjustTrust(-TRUST_DECREASE_MISLEAD);
+            case RANDOM -> customer.adjustTrust(-TRUST_DECREASE_RANDOM);
+            case EMOTION -> {}
+        }
+    }
+    
+    private void updatePlayerBehavior(GameState gameState, SignalType signalType) {
+        switch (signalType) {
+            case INCREASE -> gameState.recordHonest();
+            case DECREASE -> gameState.recordMisleading();
+            case RANDOM -> gameState.recordRandom();
+            case EMOTION -> {}
+        }
+    }
+    
     private void applySignalEffect(Customer customer, SignalRequest request) {
         SignalType type = request.getSignalType();
+        int baseDelta;
         
         switch (type) {
-            case INCREASE -> customer.adjustProbability(10);
-            case DECREASE -> customer.adjustProbability(-10);
+            case INCREASE -> {
+                baseDelta = 10;
+                int adjustedDelta = applyTrustEffectModifier(baseDelta, customer.getTrust(), true);
+                if (customer.isExposed()) {
+                    adjustedDelta = -adjustedDelta;
+                }
+                customer.adjustProbability(adjustedDelta);
+            }
+            case DECREASE -> {
+                baseDelta = -10;
+                int adjustedDelta = applyTrustEffectModifier(baseDelta, customer.getTrust(), false);
+                if (customer.isExposed()) {
+                    adjustedDelta = -adjustedDelta;
+                }
+                customer.adjustProbability(adjustedDelta);
+            }
             case EMOTION -> {
                 if (request.getTargetEmotion() != null) {
                     customer.setEmotion(request.getTargetEmotion());
                 }
             }
             case RANDOM -> {
-                int delta = random.nextInt(41) - 20; 
-                customer.adjustProbability(delta);
+                baseDelta = random.nextInt(41) - 20;
+                int adjustedDelta = applyTrustEffectModifier(baseDelta, customer.getTrust(), baseDelta > 0);
+                if (customer.isExposed()) {
+                    adjustedDelta = -adjustedDelta;
+                }
+                customer.adjustProbability(adjustedDelta);
             }
         }
+    }
+    
+    private int applyTrustEffectModifier(int baseDelta, int trust, boolean isPositive) {
+        if (trust > TRUST_THRESHOLD_HIGH && isPositive) {
+            return (int) (baseDelta * EFFECT_BONUS_HIGH_TRUST);
+        } else if (trust < TRUST_THRESHOLD_LOW) {
+            return (int) (baseDelta * EFFECT_PENALTY_LOW_TRUST);
+        }
+        return baseDelta;
     }
     
     @Transactional
@@ -128,6 +231,9 @@ public class GameService {
             SettlementResult result = settleCustomer(customer, startCombo);
             results.add(result.customerResult());
             totalReward += result.reward();
+            
+            Log log = new Log(null, result.decision(), customer.getId(), gameState.getRound());
+            logRepository.save(log);
             
             if (result.decision() != Decision.BUY) {
                 hasInterrupt = true;
@@ -158,7 +264,7 @@ public class GameService {
             finalProbability = customer.getCurrentProbability();
         } else {
             finalProbability = calculateFinalProbability(customer);
-            decision = calculateDecision(finalProbability);
+            decision = calculateDecision(finalProbability, customer.isExposed());
             
             if (decision == Decision.BUY) {
                 reward = switch (startCombo) {
@@ -180,18 +286,34 @@ public class GameService {
     private int calculateFinalProbability(Customer customer) {
         int base = customer.getCurrentProbability();
         Emotion emotion = customer.getEmotion();
+        int trust = customer.getTrust();
         
-        return switch (emotion) {
-            case CALM -> Math.min(100, Math.max(0, base));
-            case ANXIOUS -> Math.min(100, Math.max(0, base + 15));
-            case IMPULSIVE -> {
-                int delta = random.nextInt(41) - 20; 
-                yield Math.min(100, Math.max(0, base + delta));
-            }
+        int emotionEffect = switch (emotion) {
+            case CALM -> 0;
+            case ANXIOUS -> 15;
+            case IMPULSIVE -> random.nextInt(41) - 20;
         };
+        
+        int trustModifier = calculateTrustModifier(trust);
+        
+        int result = base + emotionEffect + trustModifier;
+        return Math.min(100, Math.max(0, result));
     }
     
-    private Decision calculateDecision(int finalProbability) {
+    private int calculateTrustModifier(int trust) {
+        if (trust > TRUST_THRESHOLD_HIGH) {
+            return TRUST_MODIFIER_HIGH;
+        } else if (trust < TRUST_THRESHOLD_LOW) {
+            return TRUST_MODIFIER_LOW;
+        }
+        return 0;
+    }
+    
+    private Decision calculateDecision(int finalProbability, boolean isExposed) {
+        if (isExposed) {
+            return Decision.LEAVE;
+        }
+        
         if (finalProbability >= 70) {
             return Decision.BUY;
         } else if (finalProbability >= 30) {

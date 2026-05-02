@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, watch } from 'vue'
 import { gameApi } from './api/game'
-import { Emotion, SignalType, type Customer, type GameState, type Decision } from './types'
+import { Emotion, SignalType, TrustStatus, type Customer, type GameState, type Decision } from './types'
 
 const gameState = ref<GameState | null>(null)
 const selectedCustomerId = ref<number | null>(null)
@@ -10,6 +10,7 @@ const selectedEmotion = ref<Emotion | null>(null)
 const isSettled = ref(false)
 const isLoading = ref(false)
 const errorMessage = ref('')
+const trustAlert = ref<{ message: string; type: 'warning' | 'danger' } | null>(null)
 
 const getPersonalityLabel = (p: string) => {
   return p === 'RATIONAL' ? '理性' : '感性'
@@ -57,6 +58,40 @@ const getDecisionTagClass = (d: Decision) => {
 
 const getPatienceClass = (patience: number) => {
   return patience <= 30 ? 'patience-low' : 'patience'
+}
+
+const getTrustStatus = (trust: number, exposed: boolean): TrustStatus => {
+  if (exposed) return TrustStatus.EXPOSED
+  if (trust > 70) return TrustStatus.TRUSTING
+  if (trust < 30) return TrustStatus.SUSPICIOUS
+  return TrustStatus.NEUTRAL
+}
+
+const getTrustStatusLabel = (status: TrustStatus): string => {
+  switch (status) {
+    case TrustStatus.TRUSTING: return '信任'
+    case TrustStatus.NEUTRAL: return '中立'
+    case TrustStatus.SUSPICIOUS: return '怀疑'
+    case TrustStatus.EXPOSED: return '已识破'
+    default: return '中立'
+  }
+}
+
+const getTrustStatusTagClass = (status: TrustStatus): string => {
+  switch (status) {
+    case TrustStatus.TRUSTING: return 'tag-trusting'
+    case TrustStatus.NEUTRAL: return 'tag-neutral'
+    case TrustStatus.SUSPICIOUS: return 'tag-suspicious'
+    case TrustStatus.EXPOSED: return 'tag-exposed'
+    default: return 'tag-neutral'
+  }
+}
+
+const getTrustFillClass = (trust: number, exposed: boolean): string => {
+  if (exposed) return 'trust-exposed'
+  if (trust > 70) return 'trust-high'
+  if (trust < 30) return 'trust-low'
+  return 'trust-medium'
 }
 
 const selectedCustomer = () => {
@@ -168,6 +203,37 @@ const getComboText = () => {
   return `${combo}次 (+100)`
 }
 
+watch(gameState, (newState, oldState) => {
+  if (!newState || !oldState) return
+  
+  const oldCustomers = oldState.currentCustomers
+  const newCustomers = newState.currentCustomers
+  
+  for (const newCustomer of newCustomers) {
+    const oldCustomer = oldCustomers.find(c => c.id === newCustomer.id)
+    if (!oldCustomer) continue
+    
+    if (!oldCustomer.exposed && newCustomer.exposed) {
+      trustAlert.value = {
+        message: `⚠️ ${newCustomer.name}：你的操作被识破！`,
+        type: 'danger'
+      }
+      setTimeout(() => {
+        trustAlert.value = null
+      }, 3000)
+    }
+    else if (oldCustomer.trust >= 30 && newCustomer.trust < 30 && !newCustomer.exposed) {
+      trustAlert.value = {
+        message: `😐 ${newCustomer.name} 开始怀疑你...`,
+        type: 'warning'
+      }
+      setTimeout(() => {
+        trustAlert.value = null
+      }, 2000)
+    }
+  }
+}, { deep: true })
+
 onMounted(async () => {
   await loadGameState()
   if (!gameState.value?.currentCustomers || gameState.value.currentCustomers.length === 0) {
@@ -198,6 +264,24 @@ onMounted(async () => {
     <!-- Error Message -->
     <div v-if="errorMessage" style="background: #fee2e2; color: #b91c1c; padding: 12px; border-radius: 8px; margin-bottom: 16px;">
       {{ errorMessage }}
+    </div>
+
+    <!-- Trust Alert -->
+    <div 
+      v-if="trustAlert" 
+      :style="{
+        background: trustAlert.type === 'danger' ? '#fee2e2' : '#fef3c7',
+        color: trustAlert.type === 'danger' ? '#b91c1c' : '#92400e',
+        padding: '12px',
+        borderRadius: '8px',
+        marginBottom: '16px',
+        fontWeight: '600',
+        display: 'flex',
+        alignItems: 'center',
+        gap: '8px'
+      }"
+    >
+      {{ trustAlert.message }}
     </div>
 
     <!-- Main Layout -->
@@ -242,6 +326,25 @@ onMounted(async () => {
                 ></div>
               </div>
               <span style="font-size: 12px; color: #6b7280;">{{ customer.patience }} / 100</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">信任值</span>
+              <div class="progress-bar">
+                <div
+                  class="progress-fill"
+                  :class="getTrustFillClass(customer.trust, customer.exposed)"
+                  :style="{ width: customer.trust + '%' }"
+                ></div>
+              </div>
+              <div style="display: flex; justify-content: space-between; align-items: center;">
+                <span style="font-size: 12px; color: #6b7280;">{{ customer.trust }} / 100</span>
+                <span 
+                  class="tag" 
+                  :class="getTrustStatusTagClass(getTrustStatus(customer.trust, customer.exposed))"
+                >
+                  {{ getTrustStatusLabel(getTrustStatus(customer.trust, customer.exposed)) }}
+                </span>
+              </div>
             </div>
             <span class="tag" :class="getEmotionTagClass(customer.emotion)">
               {{ getEmotionLabel(customer.emotion) }}
@@ -312,9 +415,68 @@ onMounted(async () => {
             </div>
             <div style="font-size: 12px; color: #6b7280; margin-top: 4px;">
               {{ selectedCustomer()?.patience }} / 100
-              <template v-if="selectedCustomer()?.patience === 0">
+              <template v-if="selectedCustomer()?.exposed">
+                <span style="color: #ef4444;">（已识破，每次-20耐心）</span>
+              </template>
+              <template v-else-if="selectedCustomer()?.patience === 0">
                 <span style="color: #ef4444;">（耐心耗尽，强制离开）</span>
               </template>
+            </div>
+          </div>
+          
+          <div class="detail-item">
+            <span class="detail-label">信任值</span>
+            <div class="progress-bar">
+              <div
+                class="progress-fill"
+                :class="getTrustFillClass(selectedCustomer()?.trust || 50, selectedCustomer()?.exposed || false)"
+                :style="{ width: (selectedCustomer()?.trust || 50) + '%' }"
+              ></div>
+            </div>
+            <div style="margin-top: 8px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                <span style="font-size: 12px; color: #6b7280;">
+                  {{ selectedCustomer()?.trust }} / 100
+                </span>
+                <span 
+                  class="tag" 
+                  :class="getTrustStatusTagClass(getTrustStatus(selectedCustomer()?.trust || 50, selectedCustomer()?.exposed || false))"
+                >
+                  {{ getTrustStatusLabel(getTrustStatus(selectedCustomer()?.trust || 50, selectedCustomer()?.exposed || false)) }}
+                </span>
+              </div>
+              <div style="font-size: 12px; color: #6b7280; line-height: 1.6;">
+                <template v-if="selectedCustomer()?.exposed">
+                  <div style="color: #ef4444; font-weight: 600;">
+                    ⚠️ 该顾客已识破你的操作！
+                  </div>
+                  <div>• 所有信号效果反转</div>
+                  <div>• 耐心流失加倍（每次-20）</div>
+                  <div>• 结算时强制离开</div>
+                </template>
+                <template v-else-if="selectedCustomer() && selectedCustomer().trust > 70">
+                  <div style="color: #10b981; font-weight: 600;">
+                    ✅ 高信任状态
+                  </div>
+                  <div>• 正面效果 +50%</div>
+                  <div>• 决策修正 +10</div>
+                </template>
+                <template v-else-if="selectedCustomer() && selectedCustomer().trust < 30">
+                  <div style="color: #f59e0b; font-weight: 600;">
+                    ⚠️ 低信任状态
+                  </div>
+                  <div>• 所有效果减半</div>
+                  <div>• 决策修正 -15</div>
+                  <div v-if="selectedCustomer().trust < 20" style="color: #ef4444;">
+                    • 有概率识破你的操作！
+                  </div>
+                </template>
+                <template v-else>
+                  <div style="color: #6b7280;">
+                    中立信任状态，无额外加成
+                  </div>
+                </template>
+              </div>
             </div>
           </div>
         </template>
@@ -467,11 +629,11 @@ onMounted(async () => {
     <!-- Decision Rules Info -->
     <div class="card" style="margin-top: 20px;">
       <h3 class="section-title">📖 游戏规则</h3>
-      <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px;">
+      <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px;">
         <div>
           <div style="font-weight: 600; margin-bottom: 8px;">🎯 决策判定</div>
           <div style="font-size: 13px; color: #6b7280; line-height: 1.8;">
-            <div>最终概率 = 当前概率 + 情绪影响</div>
+            <div>最终概率 = 当前概率 + 情绪影响 + 信任修正</div>
             <div>≥ 70% → 购买 (+60~+100)</div>
             <div>30~69% → 观望 (+15)</div>
             <div>＜ 30% → 离开 (+0)</div>
@@ -487,13 +649,22 @@ onMounted(async () => {
           </div>
         </div>
         <div>
-          <div style="font-weight: 600; margin-bottom: 8px;">🔥 连击收益</div>
+          <div style="font-weight: 600; margin-bottom: 8px;">🤝 信任值系统</div>
           <div style="font-size: 13px; color: #6b7280; line-height: 1.8;">
-            <div>连续购买收益递增：</div>
-            <div>第1次 → +60</div>
-            <div>第2次 → +80</div>
-            <div>第3次及以上 → +100</div>
-            <div>中断（观望/离开）则重置</div>
+            <div><span class="tag tag-trusting">信任</span> (＞70)：+10 决策，正面效果+50%</div>
+            <div><span class="tag tag-neutral">中立</span> (30~70)：无加成</div>
+            <div><span class="tag tag-suspicious">怀疑</span> (＜30)：-15 决策，效果减半</div>
+            <div><span class="tag tag-exposed">已识破</span> (＜20)：效果反转，强制离开</div>
+          </div>
+        </div>
+        <div>
+          <div style="font-weight: 600; margin-bottom: 8px;">🎮 信号与信任</div>
+          <div style="font-size: 13px; color: #6b7280; line-height: 1.8;">
+            <div>⬆️ +10概率：信任 +5</div>
+            <div>⬇️ -10概率：信任 -10</div>
+            <div>🎲 随机：信任 -5</div>
+            <div>🔥 连击收益：</div>
+            <div>第1次→+60, 第2次→+80, ≥3次→+100</div>
           </div>
         </div>
       </div>
