@@ -1,0 +1,14 @@
+com\signalshop\SignalShopApplication.class
+com\signalshop\model\SignalType.class
+com\signalshop\controller\GameController.class
+com\signalshop\model\Personality.class
+com\signalshop\service\GameService$1.class
+com\signalshop\service\GameService.class
+com\signalshop\model\GameState.class
+com\signalshop\repository\GameStateRepository.class
+com\signalshop\model\CustomerResult.class
+com\signalshop\model\Decision.class
+com\signalshop\config\WebConfig.class
+com\signalshop\dto\SignalRequest.class
+com\signalshop\model\Emotion.class
+com\signalshop\model\Customer.class
