@@ -28,6 +28,9 @@ public class Customer {
     
     private boolean exposed = false;
     
+    @Enumerated(EnumType.STRING)
+    private SignalType signalUsed;
+    
     @Transient
     private Decision decision;
     
@@ -71,5 +74,11 @@ public class Customer {
     
     public void expose() {
         this.exposed = true;
+    }
+    
+    public void recordSignalUsed(SignalType signalType) {
+        if (this.signalUsed == null) {
+            this.signalUsed = signalType;
+        }
     }
 }

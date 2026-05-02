@@ -99,9 +99,9 @@ public class GameService {
     private int calculateInitialTrust(GameState gameState) {
         int baseTrust = 50;
         
-        if (gameState.getConsecutiveHonest() >= CONSECUTIVE_THRESHOLD) {
+        if (gameState.shouldApplyHonestBonus(CONSECUTIVE_THRESHOLD)) {
             baseTrust += INITIAL_TRUST_BONUS_HONEST;
-        } else if (gameState.getConsecutiveMisleading() >= CONSECUTIVE_THRESHOLD) {
+        } else if (gameState.shouldApplyMisleadingPenalty(CONSECUTIVE_THRESHOLD)) {
             baseTrust -= INITIAL_TRUST_PENALTY_MISLEAD;
         }
         
@@ -134,7 +134,7 @@ public class GameService {
         
         updateTrust(customer, request.getSignalType());
         
-        updatePlayerBehavior(gameState, request.getSignalType());
+        customer.recordSignalUsed(request.getSignalType());
         
         applySignalEffect(customer, request);
         
@@ -159,15 +159,6 @@ public class GameService {
             case INCREASE -> customer.adjustTrust(TRUST_INCREASE_HONEST);
             case DECREASE -> customer.adjustTrust(-TRUST_DECREASE_MISLEAD);
             case RANDOM -> customer.adjustTrust(-TRUST_DECREASE_RANDOM);
-            case EMOTION -> {}
-        }
-    }
-    
-    private void updatePlayerBehavior(GameState gameState, SignalType signalType) {
-        switch (signalType) {
-            case INCREASE -> gameState.recordHonest();
-            case DECREASE -> gameState.recordMisleading();
-            case RANDOM -> gameState.recordRandom();
             case EMOTION -> {}
         }
     }
@@ -227,10 +218,20 @@ public class GameService {
         boolean hasInterrupt = false;
         int totalReward = 0;
         
+        int honestCustomerCount = 0;
+        int misleadingCustomerCount = 0;
+        
         for (Customer customer : gameState.getCurrentCustomers()) {
             SettlementResult result = settleCustomer(customer, startCombo);
             results.add(result.customerResult());
             totalReward += result.reward();
+            
+            SignalType signalUsed = customer.getSignalUsed();
+            if (signalUsed == SignalType.INCREASE) {
+                honestCustomerCount++;
+            } else if (signalUsed == SignalType.DECREASE) {
+                misleadingCustomerCount++;
+            }
             
             Log log = new Log(null, result.decision(), customer.getId(), gameState.getRound());
             logRepository.save(log);
@@ -239,6 +240,8 @@ public class GameService {
                 hasInterrupt = true;
             }
         }
+        
+        gameState.updateRoundStats(honestCustomerCount, misleadingCustomerCount, CONSECUTIVE_THRESHOLD);
         
         gameState.setGold(gameState.getGold() + totalReward);
         
